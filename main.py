@@ -67,7 +67,7 @@ async def make_move(request: MoveRequest):
         raise HTTPException(status_code=404, detail="No game started")
 
     state = current_game["state"]
-    result = engine.get_result(state["board"], state["previous_moves"], engine.rules["max_repetitions"], state["turns"], engine.rules["max_turns"], state["scoreboard"])
+    result = engine.get_result(state["board"], state["previous_moves"], engine.rules["max_repetitions"], state["turns"], engine.rules["max_turns"], state["scoreboard"], state["unproductive_moves"], engine.rules["max_unproductive_moves"])
 
     legal_moves = engine.get_legal_moves(state, engine.rules["pieces"])
 
@@ -81,7 +81,7 @@ async def make_move(request: MoveRequest):
 
     print(state["current_player"], request.move)
     state = engine.apply_action(state, request.move)
-    result = engine.get_result(state["board"], state["previous_moves"], engine.rules["max_repetitions"], state["turns"], engine.rules["max_turns"], state["scoreboard"])
+    result = engine.get_result(state["board"], state["previous_moves"], engine.rules["max_repetitions"], state["turns"], engine.rules["max_turns"], state["scoreboard"], state["unproductive_moves"], engine.rules["max_unproductive_moves"])
 
     legal_moves = engine.get_legal_moves(state, engine.rules["pieces"])
 
@@ -110,7 +110,7 @@ async def make_move(request: MoveRequest):
     current_game["state"] = state
     current_game["legal_moves"] = engine.get_legal_moves(current_game["state"], engine.rules["pieces"])[state["current_player"]]
 
-    result = engine.get_result(state["board"], state["previous_moves"], engine.rules["max_repetitions"], state["turns"], engine.rules["max_turns"], state["scoreboard"])
+    result = engine.get_result(state["board"], state["previous_moves"], engine.rules["max_repetitions"], state["turns"], engine.rules["max_turns"], state["scoreboard"], state["unproductive_moves"], engine.rules["max_unproductive_moves"])
     if result is not None:
         current_game["legal_moves"] = []
         current_game["result"] = result

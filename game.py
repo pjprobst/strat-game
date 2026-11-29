@@ -2,8 +2,8 @@ from collections import deque
 import json
 import random
 import os
-import cProfile
-import pstats
+from concurrent.futures import ProcessPoolExecutor
+import time
 
 pieces = {
     "W": [(1,0), (0, 1), (-1, 0), (0, -1)],
@@ -12,13 +12,14 @@ pieces = {
 rules = {
     "pieces": pieces,
     "max_repetitions": 5,
-    "max_turns": 200,
+    "max_turns": 400,
     "rows": 5,
     "cols": 5,
     "starting_positions": {
         "B": [(1, 0), (1, 1), (1, 2), (1, 3), (1, 4)],
         "W": [(5, 0), (5, 1), (5, 2), (5, 3), (5, 4)]
-    }
+    },
+    "max_unproductive_moves": 100
 }
 
 def display(board):
@@ -190,7 +191,9 @@ def minimax(depth, moves, state, rules, alpha, beta, maximizing):
         rules["max_repetitions"],
         state["turns"],
         rules["max_turns"],
-        state["scoreboard"]
+        state["scoreboard"],
+        state["unproductive_moves"],
+        rules["max_unproductive_moves"]
     )
 
     if result is not None:
@@ -373,55 +376,49 @@ def update_repetitions(previous_moves, current_player, move):
     
     return history
 
-def get_result(board, previous_moves, max_repetitions, turns, max_turns, scoreboard):
+def get_result(board, previous_moves, max_repetitions, turns, max_turns, scoreboard, unproductive_moves, max_unproductive_moves):
     if scoreboard["W"] >= 2:
         return {
             "winner": "W",
-            "reason": "goals"
+            "reason": "2 goals"
         }
     
     if scoreboard["B"] >= 2:
         return {
             "winner": "B",
-            "reason": "goals"
+            "reason": "2 goals"
         }
     
     total_white = sum(row.count("W") for row in board)
     total_black = sum(row.count("B") for row in board)
-    
-    if total_white == 0 and total_black == 0:
-        if scoreboard["W"] > scoreboard["B"]:
-            return {
-                "winner": "W",
-                "reason": "points"
-            }
-        elif scoreboard["W"] < scoreboard["B"]:
-            return {
-                "winner": "B",
-                "reason": "points"
-            }
-        else:
-            return {
-                "winner": "tie",
-                "reason": "points"
-            }
 
     if total_white == 0 or total_black == 0:
-        if scoreboard["W"] + total_white > scoreboard["B"] + total_black:
+        if scoreboard["W"]*2 + total_white  > scoreboard["B"]*2 + total_black:
             return {
                 "winner": "W",
                 "reason": "points"
             }
-        elif scoreboard["W"] + total_white < scoreboard["B"] + total_black:
+        elif scoreboard["W"]*2 + total_white  < scoreboard["B"]*2 + total_black:
             return {
                 "winner": "B",
                 "reason": "points"
             }
         else:
-            return {
-                "winner": "tie",
-                "reason": "points"
-            }
+            if scoreboard["W"]  > scoreboard["B"]:
+                return {
+                    "winner": "W",
+                    "reason": "goals"
+                }
+            elif scoreboard["W"] < scoreboard["B"]:
+                return {
+                    "winner": "B",
+                    "reason": "goals"
+                }
+            else:
+                return {
+                    "winner": "tie",
+                    "reason": "points"
+                }
 
     if previous_moves["W"][1] >= max_repetitions:
         return {
@@ -433,6 +430,12 @@ def get_result(board, previous_moves, max_repetitions, turns, max_turns, scorebo
         return {
             "winner": "W",
             "reason": "repetition"
+        }
+    
+    if unproductive_moves >= max_unproductive_moves:
+        return {
+            "winner": "tie",
+            "reason": "max unproductive turns exceeded"
         }
     
     if turns >= max_turns:
@@ -448,8 +451,10 @@ def apply_action(state, move):
 
     if player == "B":
         goal = "x"
+        opp = "W"
     else:
         goal = "X"
+        opp = "B"
 
     active_piece = state["active_piece"].copy()
     scoreboard = state["scoreboard"].copy()
@@ -463,7 +468,8 @@ def apply_action(state, move):
             "current_player": "B" if player == "W" else "W",
             "turns": state["turns"] + 1,
             "active_piece": active_piece,
-            "scoreboard": scoreboard
+            "scoreboard": scoreboard,
+            "unproductive_moves": state["unproductive_moves"] + 1
         }
 
     elif state["board"][move[2]][move[3]] == goal:
@@ -476,7 +482,8 @@ def apply_action(state, move):
             "current_player": "B" if player == "W" else "W",
             "turns": state["turns"] + 1,
             "active_piece": active_piece,
-            "scoreboard": scoreboard
+            "scoreboard": scoreboard,
+            "unproductive_moves": 0
         }
 
     else:
@@ -488,7 +495,8 @@ def apply_action(state, move):
             "current_player": "B" if player == "W" else "W",
             "turns": state["turns"] + 1,
             "active_piece": active_piece,
-            "scoreboard": state["scoreboard"]
+            "scoreboard": state["scoreboard"],
+            "unproductive_moves": state["unproductive_moves"] + 1 if state["board"][move[2]][move[3]] != opp else 0
         }
 
 def display_win(result):
@@ -497,18 +505,24 @@ def display_win(result):
             print("Points Are Equal, Tie Game!!")
         elif result["reason"] == "max turns exceeded":
             print("Max Turns Exceeded, Tie Game!!")
+        elif result["reason"] == "max unproductive turns exceeded":
+            print("Max Unproductive Turns Exceeded, Tie Game!!")
 
     elif result["winner"] == "W":
-        if result["reason"] == "goals":
+        if result["reason"] == "2 goals":
             print("Player W Wins by Scoring Two Goals!!")
+        elif result["reason"] == "goals":
+            print("Player W Wins on Goals!!")
         elif result["reason"] == "points":
             print("Player W Wins on Points!!")
         elif result["reason"] == "repetition":
             print("Player W Wins by Repetition!!")
 
     elif result["winner"] == "B":
-        if result["reason"] == "goals":
+        if result["reason"] == "2 goals":
             print("Player B Wins by Scoring Two Goals!!")
+        elif result["reason"] == "goals":
+            print("Player B Wins on Goals!!")
         elif result["reason"] == "points":
             print("Player B Wins on Points!!")
         elif result["reason"] == "repetition":
@@ -538,18 +552,21 @@ def initialize_data(players):
 
     init_data = {
         "W": {
+            "2 goals": 0,
             "goals": 0,
             "points": 0,
             "repetition": 0
         },
         "B": {
+            "2 goals": 0,
             "goals": 0,
             "points": 0,
             "repetition": 0
         },
         "tie": {
             "points": 0,
-            "max turns exceeded": 0
+            "max turns exceeded": 0,
+            "max unproductive turns exceeded": 0
         },
         "total_games": 0,
         "total_turns": 0
@@ -602,7 +619,8 @@ def create_initial_state(rules):
         "previous_moves": previous_moves,
         "turns": 0,
         "active_piece": active_piece,
-        "scoreboard": scoreboard
+        "scoreboard": scoreboard,
+        "unproductive_moves": 0
     }
 
     state["board"] = set_board(state["board"], rules["starting_positions"])
@@ -610,13 +628,13 @@ def create_initial_state(rules):
     return state
 
 # Game Loop
-def play_game(rules, players):
+def play_game(rules, players, verbose=True):
     state = create_initial_state(rules)
 
     if players[0][0] == 5 or players[1][0] == 5:
         display(state["board"])
     moves = get_legal_moves(state, rules["pieces"])
-    result = get_result(state["board"], state["previous_moves"], rules["max_repetitions"], state["turns"], rules["max_turns"], state["scoreboard"])
+    result = get_result(state["board"], state["previous_moves"], rules["max_repetitions"], state["turns"], rules["max_turns"], state["scoreboard"], state["unproductive_moves"], rules["max_unproductive_moves"])
 
     while result is None:
         if state["current_player"] == "W":
@@ -646,11 +664,20 @@ def play_game(rules, players):
         if players[0][0] == 5 or players[1][0] == 5:
             display(state["board"])
         moves = get_legal_moves(state, rules["pieces"])
-        result = get_result(state["board"], state["previous_moves"], rules["max_repetitions"], state["turns"], rules["max_turns"], state["scoreboard"])
+        result = get_result(state["board"], state["previous_moves"], rules["max_repetitions"], state["turns"], rules["max_turns"], state["scoreboard"], state["unproductive_moves"], rules["max_unproductive_moves"])
 
-    display_win(result)
+    if verbose:
+        display_win(result)
 
     return result, state["turns"]
+
+def run_workers(args):
+    rules, players, seed = args
+
+    random.seed(seed)
+
+    return play_game(rules, players, verbose=False)
+
 
 def main():
     print(f"1. random\n2. greedy\n3. look ahead\n4. minimax\n5. human")
@@ -734,21 +761,37 @@ def main():
 
     file_path = initialize_data(players)
 
-    for _ in range(games):
-        result, turns = play_game(rules, players)
-        record_results(result, turns, file_path)
+    if players[0][0] == 5 or players[1][0] == 5:
+        for _ in range(games):
+            result, turns = play_game(rules, players, verbose=False)
+            record_results(result, turns, file_path)
+    
+    else:
+        workers = 10
+
+        rng = random.Random(42)
+
+        tasks = ((rules, players, rng.getrandbits(64)) for _ in range(games))
+
+        start = time.perf_counter()
+
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            results = executor.map(
+                run_workers,
+                tasks,
+                chunksize=1
+            )
+
+            for i, (result, turns) in enumerate(results, start=1):
+                record_results(result, turns, file_path)
+
+                if i % 10 == 0 or i == games:
+                    elapsed = time.perf_counter() - start
+
+                    print(f"Completed {i}/{games} games in {elapsed:.1f}s")
+
+        elapsed = time.perf_counter() - start
+        print(f"Completed {games} games in {elapsed:.2f}s")
 
 if __name__ == "__main__":
-    profiler = cProfile.Profile()
-
-    profiler.enable()
     main()
-    profiler.disable()
-
-    stats = pstats.Stats(profiler).strip_dirs()
-
-    print("\nMOST TOTAL CPU TIME:")
-    stats.sort_stats("tottime").print_stats(20)
-
-    print("\nMOST CUMULATIVE TIME:")
-    stats.sort_stats("cumtime").print_stats(20)
