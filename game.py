@@ -180,7 +180,7 @@ def look_ahead_agent(pieces, state, moves):
 
     return move
 
-def minimax(depth, moves, state, rules, alpha, beta, maximizing):
+def minimax(depth, moves, state, rules, alpha, beta, maximizing, move_num=0):
     board = state["board"]
     current_player = state["current_player"]
     pieces = rules["pieces"]
@@ -198,9 +198,9 @@ def minimax(depth, moves, state, rules, alpha, beta, maximizing):
 
     if result is not None:
         if result["winner"] == "W":
-            return 10000
+            return 10000 - move_num
         if result["winner"] == "B":
-            return -10000
+            return -10000 + move_num
         return 0
 
     if depth == 0:
@@ -215,7 +215,7 @@ def minimax(depth, moves, state, rules, alpha, beta, maximizing):
         for m in moves[current_player]:
             new_state = apply_action(state, m)
 
-            score = minimax(depth-1, None, new_state, rules, alpha, beta, False)
+            score = minimax(depth-1, None, new_state, rules, alpha, beta, False, move_num+1)
         
             best = max(best, score)
             alpha = max(alpha, best)
@@ -231,7 +231,7 @@ def minimax(depth, moves, state, rules, alpha, beta, maximizing):
         for m in moves[current_player]:
             new_state = apply_action(state, m)
 
-            score = minimax(depth-1, None, new_state, rules, alpha, beta, True)
+            score = minimax(depth-1, None, new_state, rules, alpha, beta, True, move_num+1)
         
             best = min(best, score)
             beta = min(beta, best)
