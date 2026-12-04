@@ -89,7 +89,7 @@ def set_board(board, starting_positions):
 
     return new_board
 
-def get_move(moves, current_player) -> list[int]:
+def get_move(moves, current_player):
     move = None
 
     print(f"Legal Moves: {moves[current_player]}")
